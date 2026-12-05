@@ -292,28 +292,51 @@ button {
 }
 
 .calcios-scan-lens {
-  width: 19px;
-  height: 19px;
+  position: relative;
+  width: 30px;
+  height: 30px;
   padding: 0;
+  border: 0;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1.2px solid rgba(0, 0, 0, 0.42);
-  background: radial-gradient(circle at 35% 32%, rgba(255, 255, 255, 0.24) 0%, rgba(16, 20, 25, 0.46) 100%);
+  background: transparent;
   color: var(--brand-ink);
+  opacity: 1;
+}
+
+.calcios-scan-lens::before {
+  content: '';
+  position: absolute;
+  width: 19px;
+  height: 19px;
+  border: 1.2px solid rgba(0, 0, 0, 0.42);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, rgba(255, 255, 255, 0.24) 0%, rgba(16, 20, 25, 0.46) 100%);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
   opacity: 0.85;
   transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
 }
 
-.calcios-scan-lens:hover,
-.calcios-scan-lens.active {
+.calcios-scan-lens svg {
+  position: relative;
+  z-index: 1;
+}
+
+.calcios-scan-lens:hover::before,
+.calcios-scan-lens.active::before {
   opacity: 1;
   transform: scale(1.12);
   box-shadow:
     0 0 0 1.5px rgba(255, 255, 255, 0.88),
     inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+.calcios-scan-lens:focus-visible,
+.theme-dot:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
 }
 
 .calcios-hidden-file {
@@ -327,34 +350,48 @@ button {
 }
 
 .theme-dot {
-  width: 11px;
-  height: 11px;
+  position: relative;
+  width: 30px;
+  height: 30px;
   padding: 0;
+  border: 0;
   border-radius: 50%;
-  border: 1.2px solid rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45);
-  opacity: 0.8;
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  background: transparent;
 }
 
-.theme-dot:hover,
-.theme-dot.active {
+.theme-dot::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  border: 1.2px solid rgba(0, 0, 0, 0.45);
+  border-radius: 50%;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  opacity: 0.8;
+  transform: translate(-50%, -50%);
+  transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+}
+
+.theme-dot:hover::before,
+.theme-dot.active::before {
   opacity: 1;
-  transform: scale(1.2);
+  transform: translate(-50%, -50%) scale(1.2);
   box-shadow:
     0 0 0 1.5px rgba(255, 255, 255, 0.85),
     inset 0 1px 1px rgba(255, 255, 255, 0.5);
 }
 
-.dot-black {
+.dot-black::before {
   background: radial-gradient(circle at 35% 35%, #4c5057 0%, #17191c 100%);
 }
 
-.dot-pink {
+.dot-pink::before {
   background: radial-gradient(circle at 35% 35%, #f3d6da 0%, #bf919a 100%);
 }
 
-.dot-blue {
+.dot-blue::before {
   background: radial-gradient(circle at 35% 35%, #d2e3f0 0%, #8597a7 100%);
 }
 
@@ -1427,6 +1464,8 @@ button {
 
 .dpad-lobe {
   position: absolute;
+  min-width: 30px;
+  min-height: 30px;
   border: 1px solid var(--metal-bdr);
   background: conic-gradient(
     from 0deg,

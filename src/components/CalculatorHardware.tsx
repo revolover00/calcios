@@ -313,6 +313,10 @@ export function CalculatorHardware({
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const scanLensRef = useRef<HTMLButtonElement | null>(null);
+  const scanDialogRef = useRef<HTMLDivElement | null>(null);
+  const scanMenuFirstActionRef = useRef<HTMLButtonElement | null>(null);
+  const previousScanViewRef = useRef(scanView);
 
   const selectTheme = (next: CalciosBodyTheme) => {
     setBodyTheme(next);
@@ -379,6 +383,56 @@ export function CalculatorHardware({
     setScanView('closed');
     setScanError(null);
   };
+
+  useEffect(() => {
+    const previous = previousScanViewRef.current;
+    previousScanViewRef.current = scanView;
+    if (scanView === 'closed') {
+      if (previous !== 'closed') scanLensRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    (scanMenuFirstActionRef.current ?? scanDialogRef.current)?.focus({ preventScroll: true });
+  }, [scanView]);
+
+  useEffect(() => {
+    if (scanView === 'closed') return;
+
+    const onDialogKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeScanner();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      const dialog = scanDialogRef.current;
+      if (!dialog) return;
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialog.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialog.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onDialogKeyDown, true);
+    return () => window.removeEventListener('keydown', onDialogKeyDown, true);
+  }, [scanView]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -454,6 +508,7 @@ export function CalculatorHardware({
             <div className="calcios-header-actions">
               <button
                 type="button"
+                ref={scanLensRef}
                 className={scanView !== 'closed' ? 'calcios-scan-lens active' : 'calcios-scan-lens'}
                 data-testid="scan-math-btn"
                 aria-label="Scan math problem from camera or image"
@@ -523,7 +578,15 @@ export function CalculatorHardware({
         <div className="calcios-lcd-wrap">
           <LcdScreen state={state} />
           {scanView !== 'closed' && (
-            <div className="calcios-scan-lcd" data-testid="scan-lcd-overlay" role="dialog" aria-label="Math Vision Scanner">
+            <div
+              ref={scanDialogRef}
+              className="calcios-scan-lcd"
+              data-testid="scan-lcd-overlay"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Math Vision Scanner"
+              tabIndex={-1}
+            >
               {scanView === 'scanning' && (
                 <div className="scan-lcd-center">
                   <div className="scan-lcd-title">SCANNING MATH...</div>
@@ -538,7 +601,7 @@ export function CalculatorHardware({
                     <button
                       type="button"
                       className="scan-lcd-close"
-                      aria-label="Close scanner"
+                      aria-label="[AC] Close scanner"
                       onClick={closeScanner}
                     >
                       [AC]
@@ -548,6 +611,7 @@ export function CalculatorHardware({
                   <div className="scan-lcd-actions">
                     <button
                       type="button"
+                      ref={scanMenuFirstActionRef}
                       className="scan-lcd-item"
                       data-testid="scan-trigger-camera"
                       onClick={() => cameraInputRef.current?.click()}

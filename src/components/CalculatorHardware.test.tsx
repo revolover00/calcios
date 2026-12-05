@@ -23,6 +23,22 @@ describe('CalculatorHardware image scanning', () => {
     });
   }
 
+  it('treats the scanner as a keyboard-accessible dialog and closes it with Escape', async () => {
+    render(<CalculatorHardware state={createInitialState()} dispatch={vi.fn()} />);
+    const scanButton = screen.getByTestId('scan-math-btn');
+
+    fireEvent.click(scanButton);
+
+    const dialog = screen.getByRole('dialog', { name: 'Math Vision Scanner' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await waitFor(() => expect(screen.getByTestId('scan-trigger-camera')).toHaveFocus());
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(scanButton).toHaveFocus();
+  });
+
   it('loads complete structured results directly into their native mode without a review screen', async () => {
     const modeData = { type: 'quad', coefficients: ['1', '-5', '6'] };
     scanMock.mockResolvedValueOnce({

@@ -41,7 +41,7 @@ export const SCIENTIFIC_ROW_1: readonly KeySpec[] = [
   },
   {
     id: 'logbase',
-    ariaLabel: 'Logarithm base a, summation ∑, or product ∏',
+    ariaLabel: 'log base a, summation ∑, or product ∏',
     primary: 'log■□',
     shiftLabel: '∑(',
     alphaLabel: '∏(',
@@ -226,7 +226,7 @@ export const LOWER_KEYPAD_ROWS: readonly (readonly KeySpec[])[] = [
   [
     { id: '0', ariaLabel: '0 or round Rnd', primary: '0', shiftLabel: 'Rnd', variant: 'num' },
     { id: 'dot', ariaLabel: 'Decimal point ·, random Ran#, or RanInt', primary: '·', shiftLabel: 'Ran#', alphaLabel: 'RanInt', variant: 'num' },
-    { id: 'exp', ariaLabel: '×10^x scientific exponent, π, or Euler e', primary: '×10ˣ', shiftLabel: 'π', alphaLabel: 'e', variant: 'op' },
+    { id: 'exp', ariaLabel: '×10x scientific exponent, π, or Euler e', primary: '×10ˣ', shiftLabel: 'π', alphaLabel: 'e', variant: 'op' },
     { id: 'ans', ariaLabel: 'Ans last answer, DRG▶ angle unit, or PreAns', primary: 'Ans', shiftLabel: 'DRG▶', alphaLabel: 'PreAns', variant: 'op' },
     { id: 'equals', ariaLabel: 'Equals =, approximate ≈, or Re⇔Im', primary: '=', shiftLabel: '≈', cmplxRightLabel: 'Re⇔Im', variant: 'op' },
   ],
