@@ -3,5 +3,5 @@
     "composite": true, "skipLibCheck": true, "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true, "noEmit": true, "strict": true, "types": ["node"]
   },
-  "include": ["vite.config.ts", "src/server/groqProxy.ts", "server/**/*.ts", "api/**/*.ts"]
+  "include": ["vite.config.ts", "src/server/groqProxy.ts", "server/**/*.ts", "api/scan-math.ts"]
 }
