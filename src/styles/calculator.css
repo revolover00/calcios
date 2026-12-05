@@ -488,7 +488,7 @@ button {
 }
 
 .scan-lcd-save {
-  padding: 2px 8px;
+  padding: 3px 8px;
   border: 1.2px solid #020405;
   border-radius: 2px;
   background: #020405;
@@ -496,6 +496,11 @@ button {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 0.65rem;
   font-weight: 700;
+}
+
+.scan-lcd-save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* ==========================================================================

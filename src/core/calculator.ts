@@ -37,7 +37,7 @@ import { computeStatSummary, type StatRow, type StatSubMode } from './stat';
 import { computeRecurringDecimal } from './symbolic';
 import { generateFunctionTable, type TableRow } from './table';
 import {
-  VARIABLES, add, deserialize, primeFactorize, roundScalar, scalarFromInteger, serialize, subtract, zeroStored,
+  VARIABLES, add, deserialize, primeFactorize, roundScalar, scalarFromInteger, scalarFromLiteral, serialize, subtract, zeroStored,
   type AngleUnit, type StoredScalar, type VariableName,
 } from './value';
 import {
@@ -299,7 +299,7 @@ export type CalculatorAction =
   | { type: 'insert-token'; token: string; behavior?: 'fresh' | 'continue' }
   | { type: 'select-mode'; mode: string }
   | { type: 'angle'; angle: AngleUnit }
-  | { type: 'load-scanned-math'; expression: string; mode?: 'COMP' | 'CMPLX'; angle?: AngleUnit }
+  | { type: 'load-scanned-math'; expression: string; mode?: ActiveMode; recommendedMode?: ActiveMode; angle?: AngleUnit; notice?: string; modeData?: Record<string, unknown>; modeHintData?: Record<string, unknown> }
   | { type: 'clear-notice' };
 
 function clearComplexImagForRealWrites(
@@ -2823,49 +2823,270 @@ function handleTableMode(s: CalculatorState, id: string, random?: number): Calcu
   return null;
 }
 
+function scannedRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function scannedNumericText(value: unknown): string | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null;
+  return typeof value === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())
+    ? value.trim()
+    : null;
+}
+
+function scannedNumeric(value: unknown): StoredScalar | null {
+  const text = scannedNumericText(value);
+  if (text === null) return null;
+  try { return serialize(scalarFromLiteral(text)); } catch { return null; }
+}
+
+function scannedText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function scannedModeState(
+  mode: ActiveMode,
+  data: Record<string, unknown>,
+): Partial<CalculatorState> | null {
+  if (mode === 'TABLE') {
+    const fExpr = scannedText(data.fExpr);
+    if (!fExpr) return null;
+    const table = createTableState();
+    table.fExpr = fExpr;
+    table.gExpr = scannedText(data.gExpr) ?? '';
+    const start = data.start === undefined ? null : scannedNumericText(data.start);
+    const end = data.end === undefined ? null : scannedNumericText(data.end);
+    const step = data.step === undefined ? null : scannedNumericText(data.step);
+    if ((data.start !== undefined && !start) || (data.end !== undefined && !end) || (data.step !== undefined && !step)) return null;
+    table.startInput = start ?? '1';
+    table.endInput = end ?? '5';
+    table.stepInput = step ?? '1';
+    return { table, expression: fExpr, cursor: fExpr.length };
+  }
+  if (mode === 'STAT') {
+    const subMode = data.subMode;
+    const validSubModes: StatSubMode[] = ['1-VAR', 'A+BX', '_+CX2', 'LN_X', 'E_X', 'AB_X', 'AX_B', 'INV_X'];
+    if (!validSubModes.includes(subMode as StatSubMode)) return null;
+    const hasY = subMode !== '1-VAR';
+    const rows: StatRow[] = [];
+    if (Array.isArray(data.rows) && data.rows.length <= 80) {
+      for (const item of data.rows) {
+        const row = scannedRecord(item);
+        const x = scannedNumericText(row?.x);
+        const y = hasY ? scannedNumericText(row?.y) : undefined;
+        const freq = scannedNumericText(row?.freq) ?? '1';
+        const frequencyValue = Number(freq);
+        if (!x || (hasY && !y) || !scannedNumeric(x) || (y && !scannedNumeric(y)) || !scannedNumeric(freq)
+          || !Number.isInteger(frequencyValue) || frequencyValue < 0) continue;
+        rows.push({ x, y: y ?? undefined, freq });
+      }
+    }
+    const useFreq = data.useFreq === true || rows.some((row) => row.freq !== '1');
+    return { stat: { ...createDefaultStat(subMode as StatSubMode, useFreq), rows } };
+  }
+  if (mode === 'EQN') {
+    const type = data.type as EqnType;
+    if (!['lin2', 'lin3', 'quad', 'cubic'].includes(type)) return null;
+    const expected = type === 'lin2' ? 6 : type === 'lin3' ? 12 : type === 'quad' ? 3 : 4;
+    const eqn = createEqnState(type);
+    if (Array.isArray(data.coefficients) && data.coefficients.length <= expected) {
+      const coeffs = [...eqn.coeffs];
+      let firstUnclear = data.coefficients.length < expected ? data.coefficients.length : -1;
+      data.coefficients.forEach((value, index) => {
+        const parsed = scannedNumeric(value);
+        if (parsed) coeffs[index] = parsed;
+        else if (firstUnclear < 0) firstUnclear = index;
+      });
+      eqn.coeffs = coeffs;
+      if (firstUnclear >= 0) {
+        eqn.cursorIndex = firstUnclear;
+        eqn.editingCell = true;
+      }
+    }
+    return { eqn };
+  }
+  if (mode === 'INEQ') {
+    const degree = data.degree;
+    const relation = data.relation as IneqRelation;
+    if ((degree !== 2 && degree !== 3) || !['>', '<', '≥', '≤'].includes(relation)) return null;
+    const ineq = createIneqState(degree, relation);
+    if (Array.isArray(data.coefficients) && data.coefficients.length <= ineq.coeffs.length) {
+      const coeffs = [...ineq.coeffs];
+      let firstUnclear = data.coefficients.length < ineq.coeffs.length ? data.coefficients.length : -1;
+      data.coefficients.forEach((value, index) => {
+        const parsed = scannedNumeric(value);
+        if (parsed) coeffs[index] = parsed;
+        else if (firstUnclear < 0) firstUnclear = index;
+      });
+      ineq.coeffs = coeffs;
+      if (firstUnclear >= 0) {
+        ineq.cursorIndex = firstUnclear;
+        ineq.editingCell = true;
+      }
+    }
+    return { ineq };
+  }
+  if (mode === 'MATRIX') {
+    const matrices = scannedRecord(data.matrices) ?? {};
+    const nextMatrices: MatrixModeState['matrices'] = { MatA: null, MatB: null, MatC: null, MatAns: null };
+    let target: 'MatA' | 'MatB' | 'MatC' | null = null;
+    let firstUnclear: [number, number] | null = null;
+    for (const name of ['MatA', 'MatB', 'MatC'] as const) {
+      const grid = matrices[name];
+      if (!Array.isArray(grid) || grid.length < 1 || grid.length > 4 || !grid.every((row) => Array.isArray(row) && row.length >= 1 && row.length <= 4)) continue;
+      const width = (grid[0] as unknown[]).length;
+      if (!grid.every((row) => (row as unknown[]).length === width)) continue;
+      const cells = (grid as unknown[][]).map((row, rowIdx) => row.map((value, colIdx) => {
+        const parsed = scannedNumeric(value);
+        if (!parsed && !firstUnclear) firstUnclear = [rowIdx, colIdx];
+        return parsed ?? zeroStored();
+      }));
+      nextMatrices[name] = { rows: grid.length, cols: width, cells };
+      target ??= name;
+    }
+    const hintTarget = data.matrixTarget;
+    const hintRows = data.matrixRows;
+    const hintCols = data.matrixCols;
+    if (!target && (hintTarget === 'MatA' || hintTarget === 'MatB' || hintTarget === 'MatC')
+      && Number.isInteger(hintRows) && Number.isInteger(hintCols)
+      && Number(hintRows) >= 1 && Number(hintRows) <= 4 && Number(hintCols) >= 1 && Number(hintCols) <= 4) {
+      target = hintTarget;
+      nextMatrices[target] = createZeroMatrix(Number(hintRows), Number(hintCols));
+      firstUnclear = [0, 0];
+    }
+    return target
+      ? {
+        matrix: {
+          ...createDefaultMatrix(),
+          matrices: nextMatrices,
+          editingTarget: target,
+          ...(firstUnclear ? { rowIdx: firstUnclear[0], colIdx: firstUnclear[1], editingCell: true, cellInput: '' } : {}),
+        },
+      }
+      : null;
+  }
+  if (mode === 'VECTOR') {
+    const vectors = scannedRecord(data.vectors) ?? {};
+    const nextVectors: VectorModeState['vectors'] = { VctA: null, VctB: null, VctC: null, VctAns: null };
+    let target: 'VctA' | 'VctB' | 'VctC' | null = null;
+    let firstUnclear = -1;
+    for (const name of ['VctA', 'VctB', 'VctC'] as const) {
+      const raw = vectors[name];
+      if (!Array.isArray(raw) || (raw.length !== 2 && raw.length !== 3)) continue;
+      const coords = raw.map((value, index) => {
+        const parsed = scannedNumeric(value);
+        if (!parsed && firstUnclear < 0) firstUnclear = index;
+        return parsed ?? zeroStored();
+      });
+      nextVectors[name] = { dim: coords.length as 2 | 3, coords };
+      target ??= name;
+    }
+    const hintTarget = data.vectorTarget;
+    const hintDim = data.vectorDim;
+    if (!target && (hintTarget === 'VctA' || hintTarget === 'VctB' || hintTarget === 'VctC')
+      && (hintDim === 2 || hintDim === 3)) {
+      target = hintTarget;
+      nextVectors[target] = createZeroVector(hintDim);
+      firstUnclear = 0;
+    }
+    return target
+      ? {
+        vector: {
+          ...createDefaultVector(),
+          vectors: nextVectors,
+          editingTarget: target,
+          ...(firstUnclear >= 0 ? { coordIdx: firstUnclear, editingCell: true, cellInput: '' } : {}),
+        },
+      }
+      : null;
+  }
+  if (mode === 'DIST') {
+    const subMode = data.subMode as DistSubMode;
+    const knownModes: DistSubMode[] = ['norm-pd', 'norm-cd', 'inv-norm', 'binom-pd', 'binom-cd', 'poisson-pd', 'poisson-cd'];
+    if (!knownModes.includes(subMode)) return null;
+    const defaults = createDistState(subMode);
+    const rawParams = Array.isArray(data.params) ? data.params : null;
+    const params = rawParams ? defaults.params.map((param, index) => {
+      const value = scannedNumeric(rawParams[index]);
+      return value ? { ...param, value: value.decimal } : param;
+    }) : defaults.params;
+    return { dist: { ...defaults, params } };
+  }
+  if (mode === 'RATIO') {
+    const form = data.form as RatioForm;
+    if (form !== 'a:b=X:d' && form !== 'a:b=c:X') return null;
+    const ratio = createDefaultRatio(form);
+    if (Array.isArray(data.coefficients) && data.coefficients.length <= ratio.coeffs.length) {
+      const coeffs = [...ratio.coeffs];
+      data.coefficients.forEach((value, index) => {
+        const parsed = scannedNumeric(value);
+        if (parsed) coeffs[index] = parsed;
+      });
+      ratio.coeffs = coeffs;
+    }
+    return { screen: 'ratio-editor', ratio };
+  }
+  if (mode === 'BASE-N') {
+    const base = data.base;
+    if (base !== 'DEC' && base !== 'HEX' && base !== 'BIN' && base !== 'OCT') return null;
+    return { baseN: { ...createDefaultBaseN(), base } };
+  }
+  if (mode === 'VERIF') {
+    const expression = scannedText(data.expression);
+    return expression ? { expression, cursor: expression.length } : null;
+  }
+  return mode === 'COMP' || mode === 'CMPLX' ? {} : null;
+}
+
 export function calculatorReducer(state: CalculatorState, action: CalculatorAction): CalculatorState {
   if (action.type === 'clear-notice') return { ...state, notice: null };
   if (action.type === 'load-scanned-math') {
-    const expr = action.expression.trim();
-    if (!expr) return state;
-    const targetMode = action.mode ?? 'COMP';
+    const requestedMode = action.mode ?? 'COMP';
+    const recommendedSpecializedMode = action.recommendedMode
+      && action.recommendedMode !== 'COMP'
+      && action.recommendedMode !== 'CMPLX'
+      ? action.recommendedMode
+      : undefined;
+    const targetMode = (requestedMode === 'COMP' || requestedMode === 'CMPLX')
+      ? recommendedSpecializedMode ?? requestedMode
+      : requestedMode;
+    const data = { ...(action.modeHintData ?? {}), ...(action.modeData ?? {}) };
+    const modePatch = scannedModeState(targetMode, data);
+    const expressionModes: ActiveMode[] = ['COMP', 'CMPLX', 'BASE-N'];
+    const textExpression = expressionModes.includes(targetMode)
+      ? action.expression.trim() || scannedText(data.expression) || scannedText(data.fExpr) || ''
+      : scannedText(modePatch?.expression) ?? '';
+    if ((targetMode === 'COMP' || targetMode === 'CMPLX') && !textExpression) return state;
+
     let next = activateModeByName(
       { ...state, screen: 'normal', ioMode: 'Math', shift: false, alpha: false, notice: null },
       targetMode,
     );
-    if (action.angle) {
-      next = { ...next, angle: action.angle };
-    }
+    if (action.angle) next = { ...next, angle: action.angle };
+    const patch = modePatch ?? {};
+    const specializedNotice = targetMode !== 'COMP' && targetMode !== 'CMPLX'
+      ? action.modeData
+        ? `Loaded the detected values into ${targetMode}. Check the active input before calculating.`
+        : `Opened ${targetMode} with the detected workflow. Enter any values that could not be read clearly.`
+      : targetMode === 'COMP' && textExpression.includes('=') && /[A-Z]/i.test(textExpression)
+        ? 'Equation loaded in COMP. Press SHIFT + CALC (SOLVE) when ready; it will not solve automatically.'
+        : null;
+    const notice = action.notice ?? specializedNotice;
     const editingState: CalculatorState = {
       ...resetResultModifiers(next),
-      screen: 'normal',
+      ...patch,
+      screen: patch.screen ?? (modePatch ? 'normal' : next.screen),
       phase: 'editing',
-      expression: expr,
-      cursor: expr.length,
+      expression: textExpression,
+      cursor: textExpression.length,
       result: null,
       error: null,
       calcPrompt: null,
       solvePrompt: null,
-      notice: null,
+      notice,
     };
-    if (targetMode === 'COMP' && expr.includes('=') && !parseAssignmentStatement(expr)) {
-      const solveInit = startSolveWorkflow(editingState);
-      if (solveInit.solvePrompt) {
-        const solvedDefault = handleSolvePrompt(solveInit, 'equals');
-        if (!solvedDefault.error) return solvedDefault;
-        for (const fallbackGuess of ['1', '0', '-1', '2']) {
-          const withGuess: CalculatorState = {
-            ...solveInit,
-            solvePrompt: { ...solveInit.solvePrompt, input: fallbackGuess },
-          };
-          const solvedFallback = handleSolvePrompt(withGuess, 'equals');
-          if (!solvedFallback.error) return solvedFallback;
-        }
-      }
-      return editingState;
-    }
-    const evaluated = calculatorReducer(editingState, { type: 'key', id: 'equals' });
-    return evaluated.error ? editingState : evaluated;
+    // OCR never calculates implicitly; incomplete specialized scans open their native mode for entry.
+    return editingState;
   }
   if (action.type === 'angle') {
     return { ...state, angle: action.angle, screen: 'normal', shift: false, alpha: false };

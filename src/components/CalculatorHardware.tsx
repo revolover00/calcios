@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CalculatorAction, CalculatorState } from '../core/calculator';
-import { scanMathFromImage } from '../core/visionScan';
 import {
   LOWER_KEYPAD_ROWS,
   SCIENTIFIC_ROW_1,
@@ -332,13 +331,37 @@ export function CalculatorHardware({
       setScanError(null);
       setScanView('scanning');
       try {
+        // Defer the image-recognition pipeline until the scanner is used.
+        const { scanMathFromImage } = await import('../core/visionScan');
         const scanned = await scanMathFromImage(file);
         if (scanSeqRef.current !== seq) return;
+
+        const specializedMode = scanned.mode !== 'COMP' && scanned.mode !== 'CMPLX';
+        const targetMode = specializedMode
+          ? scanned.mode
+          : scanned.recommendedMode ?? scanned.mode;
+        if ((targetMode === 'COMP' || targetMode === 'CMPLX') && !scanned.expression.trim()) {
+          throw new Error('No calculator-ready expression was detected in the image. Try a clearer photo.');
+        }
+
+        const modeData = scanned.modeData ?? (
+          targetMode === 'TABLE' && scanned.expression.trim()
+            ? { fExpr: scanned.expression }
+            : targetMode === 'VERIF' && scanned.expression.trim()
+              ? { expression: scanned.expression }
+              : undefined
+        );
+        const isEquation = targetMode === 'COMP'
+          && scanned.expression.includes('=')
+          && /[A-Z]/i.test(scanned.expression);
         dispatch({
           type: 'load-scanned-math',
           expression: scanned.expression,
-          mode: scanned.mode,
+          mode: targetMode,
+          ...(modeData ? { modeData } : {}),
+          ...(scanned.modeHintData ? { modeHintData: scanned.modeHintData } : {}),
           angle: scanned.angle,
+          notice: isEquation ? 'Equation loaded in COMP. Press SHIFT + CALC (SOLVE) when ready; it will not solve automatically.' : undefined,
         });
         setScanView('closed');
       } catch (err) {
@@ -350,6 +373,12 @@ export function CalculatorHardware({
     },
     [dispatch],
   );
+
+  const closeScanner = () => {
+    scanSeqRef.current++;
+    setScanView('closed');
+    setScanError(null);
+  };
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -384,9 +413,7 @@ export function CalculatorHardware({
   const handlePress = (id: string) => {
     if (scanView !== 'closed') {
       if (id === 'ac' || id === 'on') {
-        scanSeqRef.current++;
-        setScanView('closed');
-        setScanError(null);
+        closeScanner();
         return;
       }
       if (scanView === 'menu') {
@@ -500,7 +527,7 @@ export function CalculatorHardware({
               {scanView === 'scanning' && (
                 <div className="scan-lcd-center">
                   <div className="scan-lcd-title">SCANNING MATH...</div>
-                  <div className="scan-lcd-sub">Converting image to 2D expression</div>
+                  <div className="scan-lcd-sub">Reading the complete problem</div>
                 </div>
               )}
 
@@ -512,7 +539,7 @@ export function CalculatorHardware({
                       type="button"
                       className="scan-lcd-close"
                       aria-label="Close scanner"
-                      onClick={() => setScanView('closed')}
+                      onClick={closeScanner}
                     >
                       [AC]
                     </button>
