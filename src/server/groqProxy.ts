@@ -1,10 +1,12 @@
 export const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const DEFAULT_SERVER_VISION_MODEL = 'qwen/qwen3.8-27b';
+export const DEFAULT_SERVER_VISION_FALLBACK_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
 const MAX_REQUEST_BYTES = 4_000_000;
 
 export interface ProxyResult {
   status: number;
   body: unknown;
+  retryAfterSeconds?: number;
 }
 
 function getApiKeys(env: Record<string, string | undefined>): string[] {
@@ -17,6 +19,19 @@ function getApiKeys(env: Record<string, string | undefined>): string[] {
     if (value?.trim()) keys.push(...value.split(',').map((key) => key.trim()).filter(Boolean));
   }
   return Array.from(new Set(keys));
+}
+
+function getModels(env: Record<string, string | undefined>): string[] {
+  const primary = env.GROQ_MODEL?.trim() || DEFAULT_SERVER_VISION_MODEL;
+  const configuredFallbacks = (env.GROQ_FALLBACK_MODELS ?? '')
+    .split(',')
+    .map((model) => model.trim())
+    .filter((model) => /^[\w./-]{1,128}$/.test(model));
+  return Array.from(new Set([
+    primary,
+    ...configuredFallbacks,
+    DEFAULT_SERVER_VISION_FALLBACK_MODEL,
+  ]));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,6 +65,31 @@ function parseUpstreamBody(text: string): unknown {
   }
 }
 
+function getRetryAfterSeconds(response: Response, body: unknown): number | undefined {
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(3600, Math.ceil(seconds));
+    const date = Date.parse(retryAfter);
+    if (Number.isFinite(date)) return Math.min(3600, Math.max(1, Math.ceil((date - Date.now()) / 1000)));
+  }
+
+  if (!isRecord(body) || !isRecord(body.error) || typeof body.error.message !== 'string') return undefined;
+  const message = body.error.message;
+  const match = message.match(/try again in\s+(?:(\d+)m)?\s*(\d+(?:\.\d+)?)s/i);
+  if (!match) return undefined;
+  const seconds = Number(match[1] ?? 0) * 60 + Number(match[2]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(3600, Math.ceil(seconds)) : undefined;
+}
+
+function rateLimitMessage(retryAfterSeconds?: number): string {
+  if (retryAfterSeconds === undefined) {
+    return 'Image scanning is temporarily busy. Please try again shortly.';
+  }
+  const minutes = Math.ceil(retryAfterSeconds / 60);
+  return `Image scanning is temporarily busy. Please try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+}
+
 /** Server-only Groq proxy. Never returns or logs API key values. */
 export async function proxyVisionRequest(
   requestBody: unknown,
@@ -67,7 +107,6 @@ export async function proxyVisionRequest(
 
   const body = requestBody;
   const upstreamRequest: Record<string, unknown> = {
-    model: env.GROQ_MODEL?.trim() || DEFAULT_SERVER_VISION_MODEL,
     messages: body.messages,
     temperature: typeof body.temperature === 'number' ? Math.min(1, Math.max(0, body.temperature)) : 0,
     max_completion_tokens: typeof body.max_completion_tokens === 'number'
@@ -79,34 +118,56 @@ export async function proxyVisionRequest(
   }
   if (body.reasoning_effort === 'none') upstreamRequest.reasoning_effort = 'none';
 
+  const models = getModels(env);
   let lastStatus = 502;
   let lastBody: unknown = { error: { message: 'Vision service temporarily unavailable.' } };
-  for (let index = 0; index < keys.length; index++) {
-    let response: Response;
-    try {
-      response = await fetcher(GROQ_CHAT_COMPLETIONS_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${keys[index]}`,
-        },
-        body: JSON.stringify(upstreamRequest),
-        signal: AbortSignal.timeout(30_000),
-      });
-    } catch {
-      lastStatus = 502;
-      lastBody = { error: { message: 'Could not reach the vision provider.' } };
-      if (index < keys.length - 1) continue;
-      break;
+  let retryAfterSeconds: number | undefined;
+  let rateLimited = false;
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+      let response: Response;
+      try {
+        response = await fetcher(GROQ_CHAT_COMPLETIONS_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${keys[keyIndex]}`,
+          },
+          body: JSON.stringify({ ...upstreamRequest, model: models[modelIndex] }),
+          signal: AbortSignal.timeout(30_000),
+        });
+      } catch {
+        lastStatus = 502;
+        lastBody = { error: { message: 'Could not reach the vision provider.' } };
+        continue;
+      }
+
+      const responseBody = parseUpstreamBody(await response.text());
+      if (response.ok) return { status: 200, body: responseBody };
+
+      // If the fallback model itself is unavailable, keep trying other configured models.
+      if (modelIndex > 0 && [400, 404, 422].includes(response.status)) continue;
+
+      lastStatus = response.status;
+      lastBody = responseBody;
+      if (response.status === 429) {
+        rateLimited = true;
+        retryAfterSeconds = getRetryAfterSeconds(response, responseBody) ?? retryAfterSeconds;
+      }
+
+      if (!shouldFailover(response.status)) {
+        return { status: response.status, body: responseBody };
+      }
     }
-
-    const responseBody = parseUpstreamBody(await response.text());
-    if (response.ok) return { status: 200, body: responseBody };
-
-    lastStatus = response.status;
-    lastBody = responseBody;
-    if (!shouldFailover(response.status) || index === keys.length - 1) break;
   }
 
+  if (rateLimited) {
+    return {
+      status: 429,
+      body: { error: { code: 'rate_limited', message: rateLimitMessage(retryAfterSeconds) } },
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    };
+  }
   return { status: lastStatus, body: lastBody };
 }

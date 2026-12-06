@@ -60,5 +60,8 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
   }
 
   const result = await proxyVisionRequest(req.body, process.env);
+  if (result.retryAfterSeconds !== undefined) {
+    res.setHeader('Retry-After', String(result.retryAfterSeconds));
+  }
   res.status(result.status).json(result.body);
 }

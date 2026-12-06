@@ -193,6 +193,9 @@ function createVisionApiMiddleware(env: Record<string, string | undefined>) {
       void proxyVisionRequest(body, env).then((result) => {
         res.statusCode = result.status;
         res.setHeader('Content-Type', 'application/json');
+        if (result.retryAfterSeconds !== undefined) {
+          res.setHeader('Retry-After', String(result.retryAfterSeconds));
+        }
         res.end(JSON.stringify(result.body));
       }).catch(() => {
         res.statusCode = 502;

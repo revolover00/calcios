@@ -84,4 +84,49 @@ describe('server-only Groq vision proxy', () => {
     expect(result.status).toBe(200);
     expect(authorizations).toEqual(['Bearer legacy-server-key', 'Bearer healthy-server-key']);
   });
+
+  it('switches to a vision fallback model when the primary model hits its token-per-day limit', async () => {
+    const models: string[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as { model: string };
+      models.push(request.model);
+      if (request.model === 'qwen/qwen3.8-27b') {
+        return new Response(JSON.stringify({
+          error: { message: 'Rate limit reached. Please try again in 16m25.824s.' },
+        }), { status: 429 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"transcription":"x plus one"}' } }] }), { status: 200 });
+    };
+
+    const result = await proxyVisionRequest(validRequest, {
+      GROQ_API_KEY_1: 'server-secret',
+    }, fetcher);
+
+    expect(result.status).toBe(200);
+    expect(models).toEqual([
+      'qwen/qwen3.8-27b',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+    ]);
+    expect(JSON.stringify(result.body)).not.toContain('server-secret');
+  });
+
+  it('returns a safe retry hint instead of leaking provider quota details when all models are rate limited', async () => {
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({
+      error: {
+        message: 'Rate limit reached for model qwen/qwen3.8-27b in organization org_private. Please try again in 16m25.824s.',
+      },
+    }), { status: 429 });
+
+    const result = await proxyVisionRequest(validRequest, {
+      GROQ_API_KEY_1: 'server-secret',
+      GROQ_FALLBACK_MODELS: 'vision/backup-one',
+    }, fetcher);
+    const serializedBody = JSON.stringify(result.body);
+
+    expect(result.status).toBe(429);
+    expect(result.retryAfterSeconds).toBe(986);
+    expect(serializedBody).toContain('17 minutes');
+    expect(serializedBody).not.toContain('org_private');
+    expect(serializedBody).not.toContain('qwen/qwen3.8-27b');
+  });
 });
