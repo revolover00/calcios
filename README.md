@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](#tech-stack)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0b1016)](#tech-stack)
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Vitest-148%20passing-22c55e?logo=vitest&logoColor=white)](#quality--verification)
+[![Tests](https://img.shields.io/badge/Vitest-252%20passing-22c55e?logo=vitest&logoColor=white)](#quality--verification)
 
 A realistic, handheld-scale calculator featuring an exact symbolic engine, custom dot-matrix LCD, an interactive natural-math renderer, and **12 operating modes**. Its established casing, key layout, and calculator workflows are retained as new math capabilities are added.
 
@@ -143,11 +143,15 @@ npm run build
 # TypeScript project check
 npm run typecheck
 
-# Full Vitest suite
+# Unit and regression suite
 npm test
+
+# Browser-based end-to-end checks (install Chromium once)
+npx playwright install chromium
+npm run test:e2e
 ```
 
-The suite covers the calculator engine, parser, LCD interactions, mode workflows, persistence, and regression tests.
+Vitest covers the calculator engine, parser, LCD interactions, mode workflows, persistence, and regression cases. Playwright checks responsive layouts, keypad calculations, saved themes, scanner keyboard behavior, and browser runtime errors.
 
 ---
 
