@@ -55,3 +55,31 @@ test('scanner dialog receives focus and Escape closes it with focus restored', a
   await expect(dialog).toBeHidden();
   await expect(openButton).toBeFocused();
 });
+
+test('scanner shows a friendly retry message when the vision service is rate limited', async ({ page }) => {
+  await page.route('**/api/scan-math', async (route) => {
+    await route.fulfill({
+      status: 429,
+      headers: { 'content-type': 'application/json', 'retry-after': '986' },
+      body: JSON.stringify({
+        error: {
+          code: 'rate_limited',
+          message: 'Image scanning is temporarily busy. Please try again in about 17 minutes.',
+        },
+      }),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByTestId('scan-math-btn').click();
+  await page.getByTestId('scan-upload-input').setInputFiles({
+    name: 'math.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from([137, 80, 78, 71]),
+  });
+
+  const error = page.getByTestId('scan-lcd-error');
+  await expect(error).toContainText('temporarily busy');
+  await expect(error).toContainText('17 minutes');
+  await expect(error).not.toContainText('qwen/qwen3.8-27b');
+});
