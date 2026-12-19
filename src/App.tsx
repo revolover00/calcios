@@ -48,6 +48,7 @@ function isInsideUnclosedParen(expr: string, cursor: number): boolean {
 export function mapKeyboardEvent(e: KeyboardEvent, cur: CalculatorState): string | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   const k = e.key;
+  if (e.shiftKey && /^Digit[0-9]$/.test(e.code)) return e.code.slice(-1);
   if (/^[0-9]$/.test(k)) return k;
 
   // Inside menus / pickers: only map digits, D-pad, Enter/=, Backspace, and Escape/Delete
@@ -78,7 +79,10 @@ export function mapKeyboardEvent(e: KeyboardEvent, cur: CalculatorState): string
     return map[k.toUpperCase()] ?? null;
   }
 
-  // In BASE-N mode, never map scientific function letters (s, c, t, l, n, r, p, d, e)
+  // Keep menu access and Alpha usable while suppressing function letters that
+  // would be invalid BASE-N digits. In HEX, a-f remain the calculator's A-F keys.
+  if (cur.mode === 'BASE-N' && k === 'm') return 'mode';
+  if (cur.mode === 'BASE-N' && k === 'a' && !isHexBaseN) return 'alpha';
   if (cur.mode === 'BASE-N' && /^[a-zA-Z]$/.test(k)) {
     return null;
   }
@@ -129,6 +133,7 @@ export function mapKeyboardEvent(e: KeyboardEvent, cur: CalculatorState): string
     case 'l': return 'log';
     case 'n': return 'ln';
     case 'r': return 'sqrt';
+    case 'f': return 'frac';
     case 'p': return 'pi';
     case 'd': return 'sd';
     case 'i': return isCmplx ? 'imag-i' : null;

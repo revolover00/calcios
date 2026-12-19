@@ -43,6 +43,24 @@ test('keypad calculates 2 + 3 and the selected hardware theme persists after rel
   await expect(page.getByTestId('calculator-hardware')).toHaveAttribute('data-theme', 'pink');
 });
 
+test('physical keyboard uses fraction, Shift+digit, Alpha and Mode shortcuts', async ({ page }) => {
+  await page.goto('/');
+
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('lcd-expression')).toContainText('■□');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Shift+7');
+  await expect(page.getByTestId('lcd-menu')).toContainText('CONST');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('a');
+  await page.keyboard.press(')');
+  await expect(page.getByTestId('lcd-expression')).toContainText('X');
+  await page.keyboard.press('m');
+  await expect(page.getByTestId('lcd-menu')).toContainText('COMP');
+});
+
 test('scanner dialog receives focus and Escape closes it with focus restored', async ({ page }) => {
   await page.goto('/');
   const openButton = page.getByTestId('scan-math-btn');

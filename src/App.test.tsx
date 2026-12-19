@@ -125,12 +125,16 @@ describe('Calcios Handheld Viewport & Scientific Engine Integration', () => {
   it('maps physical Shift, Alpha, and Mode keys without stealing the sine shortcut', () => {
     render(<App />);
 
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(screen.getByTestId('lcd-expression').textContent).toContain('■□');
+    fireEvent.keyDown(window, { key: 'Escape' });
+
     fireEvent.keyDown(window, { key: 's' });
     expect(screen.getByTestId('lcd-expression').textContent).toContain('sin(');
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    fireEvent.keyDown(window, { key: 'Shift', shiftKey: true });
-    fireEvent.keyDown(window, { key: '7', shiftKey: true });
+    fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+    fireEvent.keyDown(window, { key: '&', code: 'Digit7', shiftKey: true });
     expect(screen.getByTestId('lcd-menu').textContent).toContain('CONST');
 
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -140,6 +144,9 @@ describe('Calcios Handheld Viewport & Scientific Engine Integration', () => {
 
     fireEvent.keyDown(window, { key: 'm' });
     expect(screen.getByTestId('lcd-menu').textContent).toContain('COMP');
+    fireEvent.keyDown(window, { key: '4' });
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(screen.getByTestId('lcd-menu').textContent).toContain('BASE-N');
   });
 
   it('supports native SHIFT+7 (CONST) and SHIFT+8 (CONV) LCD menus directly from the keypad', () => {

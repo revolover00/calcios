@@ -39,6 +39,21 @@ describe('CalculatorHardware image scanning', () => {
     expect(scanButton).toHaveFocus();
   });
 
+  it('rejects image formats the server cannot decode before making a scan request', async () => {
+    render(<CalculatorHardware state={createInitialState()} dispatch={vi.fn()} />);
+    const uploadInput = screen.getByTestId('scan-upload-input');
+    expect(uploadInput).toHaveAttribute('accept', 'image/png,image/jpeg,image/webp,image/gif');
+
+    fireEvent.click(screen.getByTestId('scan-math-btn'));
+    fireEvent.click(screen.getByTestId('scan-trigger-upload'));
+    fireEvent.change(uploadInput, {
+      target: { files: [new File(['fake bitmap'], 'problem.bmp', { type: 'image/bmp' })] },
+    });
+
+    await waitFor(() => expect(screen.getByTestId('scan-lcd-error')).toHaveTextContent(/PNG, JPEG, WebP, or GIF/i));
+    expect(scanMock).not.toHaveBeenCalled();
+  });
+
   it('loads complete structured results directly into their native mode without a review screen', async () => {
     const modeData = { type: 'quad', coefficients: ['1', '-5', '6'] };
     scanMock.mockResolvedValueOnce({

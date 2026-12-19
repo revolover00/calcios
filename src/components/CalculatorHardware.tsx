@@ -8,6 +8,8 @@ import {
 } from '../data/keyLayout';
 import { LcdScreen } from './LcdScreen';
 
+const SUPPORTED_SCAN_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
 interface CalculatorHardwareProps {
   state: CalculatorState;
   dispatch: React.Dispatch<CalculatorAction>;
@@ -335,6 +337,10 @@ export function CalculatorHardware({
       setScanError(null);
       setScanView('scanning');
       try {
+        if (!SUPPORTED_SCAN_IMAGE_TYPES.has(file.type.toLowerCase())) {
+          throw new Error('Use a PNG, JPEG, WebP, or GIF image for scanning.');
+        }
+
         // Defer the image-recognition pipeline until the scanner is used.
         const { scanMathFromImage } = await import('../core/visionScan');
         const scanned = await scanMathFromImage(file);
@@ -528,7 +534,7 @@ export function CalculatorHardware({
               <input
                 ref={cameraInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp,image/gif"
                 capture="environment"
                 className="calcios-hidden-file"
                 data-testid="scan-camera-input"
@@ -538,7 +544,7 @@ export function CalculatorHardware({
               <input
                 ref={uploadInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp,image/gif"
                 className="calcios-hidden-file"
                 data-testid="scan-upload-input"
                 aria-label="Upload math problem image"

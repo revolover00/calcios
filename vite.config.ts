@@ -40,19 +40,20 @@ self.addEventListener('install', (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       const scope = self.registration.scope;
-      await Promise.all(
-        PRECACHE_PATHS.map(async (relPath) => {
-          try {
+      try {
+        await Promise.all(
+          PRECACHE_PATHS.map(async (relPath) => {
             const url = new URL(relPath, scope).toString();
             const res = await fetch(url, { cache: 'reload' });
-            if (res && res.ok) {
-              await cache.put(url, res);
-            }
-          } catch {
-            // Ignore transient precache miss for individual asset
-          }
-        })
-      );
+            if (!res.ok) throw new Error('Precache failed: ' + url);
+            await cache.put(url, res);
+          })
+        );
+      } catch (error) {
+        // Do not activate a partial offline shell or evict a previous working cache.
+        await caches.delete(CACHE_NAME);
+        throw error;
+      }
       await self.skipWaiting();
     })()
   );
