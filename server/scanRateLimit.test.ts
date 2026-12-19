@@ -66,4 +66,16 @@ describe('scanner distributed rate limiter', () => {
     }
     expect(await checkScanRateLimit(request(uniqueIp), {}, fetch, 1_001)).toBe('limited');
   });
+
+  it('uses the direct socket peer for local middleware and never trusts it over proxy headers', async () => {
+    expect(getScanClientIp({}, '::ffff:127.0.0.1')).toBe('::ffff:127.0.0.1');
+    expect(getScanClientIp({ 'x-forwarded-for': 'forged-value' }, '::ffff:127.0.0.1')).toBeNull();
+
+    const uniqueIp = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+    const localRequest = { headers: {}, remoteAddress: uniqueIp };
+    for (let i = 0; i < 20; i++) {
+      expect(await checkScanRateLimit(localRequest, {}, fetch, 2_000)).toBe('allowed');
+    }
+    expect(await checkScanRateLimit(localRequest, {}, fetch, 2_001)).toBe('limited');
+  });
 });

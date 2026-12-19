@@ -66,6 +66,8 @@ export function mapKeyboardEvent(e: KeyboardEvent, cur: CalculatorState): string
     }
   }
 
+  if (k === 'Shift') return 'shift';
+
   const before = cur.phase === 'editing' ? cur.expression.slice(0, cur.cursor) : '';
   const prefMatch = cur.mode === 'BASE-N' ? before.match(/(?:^|[^a-zA-Z])([dhbo])[0-9A-F]*$/) : null;
   const isHexBaseN = cur.mode === 'BASE-N' && (prefMatch ? prefMatch[1] === 'h' : cur.baseN.base === 'HEX');
@@ -119,6 +121,8 @@ export function mapKeyboardEvent(e: KeyboardEvent, cur: CalculatorState): string
     case 'Y': return 'var-y';
     case 'e':
     case 'E': return 'exp';
+    case 'a': return 'alpha';
+    case 'm': return 'mode';
     case 's': return 'sin';
     case 'c': return 'cos';
     case 't': return 'tan';

@@ -11,6 +11,8 @@ const memoryWindows = new Map<string, { startedAt: number; count: number }>();
 
 export interface ScanRateLimitRequest {
   headers: Record<string, string | string[] | undefined>;
+  /** Direct socket peer for local/dev middleware when no proxy headers exist. */
+  remoteAddress?: string;
 }
 
 export type ScanRateLimitResult = 'allowed' | 'limited' | 'unavailable';
@@ -32,14 +34,22 @@ function firstHeader(value: string | string[] | undefined): string {
 }
 
 /** Use the rightmost address, which is appended by the trusted hosting proxy. */
-export function getScanClientIp(headers: ScanRateLimitRequest['headers']): string | null {
+export function getScanClientIp(
+  headers: ScanRateLimitRequest['headers'],
+  remoteAddress?: string,
+): string | null {
   const forwardedFor = firstHeader(headers['x-forwarded-for']);
   const forwardedCandidates = forwardedFor.split(',').map((candidate) => candidate.trim()).filter(Boolean);
   const forwardedIp = forwardedCandidates.at(-1) ?? '';
-  if (isIP(forwardedIp)) return forwardedIp;
+  if (forwardedIp) return isIP(forwardedIp) ? forwardedIp : null;
 
   const realIp = firstHeader(headers['x-real-ip']).trim();
-  return isIP(realIp) ? realIp : null;
+  if (realIp) return isIP(realIp) ? realIp : null;
+
+  // Vite's local middleware is reached directly and usually has no proxy IP
+  // headers. Trust the socket peer only when no proxy-supplied IP is present.
+  const peer = remoteAddress?.trim() ?? '';
+  return isIP(peer) ? peer : null;
 }
 
 function clientKey(ip: string): string {
@@ -119,7 +129,7 @@ export async function checkScanRateLimit(
   fetcher: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<ScanRateLimitResult> {
-  const ip = getScanClientIp(request.headers);
+  const ip = getScanClientIp(request.headers, request.remoteAddress);
   if (!ip) return 'unavailable';
   const ipHash = clientKey(ip);
   const redisUrl = env.UPSTASH_REDIS_REST_URL?.trim();

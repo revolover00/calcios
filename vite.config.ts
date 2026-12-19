@@ -2,6 +2,7 @@ import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { proxyVisionRequest } from './src/server/groqProxy';
+import { checkScanRateLimit } from './server/scanRateLimit';
 
 function computeFnv1aHex(input: string): string {
   let hash = 0x811c9dc5;
@@ -152,12 +153,30 @@ self.addEventListener('fetch', (event) => {
 }
 
 function createVisionApiMiddleware(env: Record<string, string | undefined>) {
-  return (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, next: () => void) => {
+  return async (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, next: () => void) => {
     if (req.method !== 'POST') {
       res.statusCode = 405;
       res.setHeader('Allow', 'POST');
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ error: { message: 'Method not allowed.' } }));
+      return;
+    }
+
+    const rateLimit = await checkScanRateLimit(
+      { headers: req.headers, remoteAddress: req.socket.remoteAddress },
+      env,
+    );
+    if (rateLimit === 'limited') {
+      res.statusCode = 429;
+      res.setHeader('Retry-After', '600');
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: { message: 'Too many scan requests. Try again in a few minutes.' } }));
+      return;
+    }
+    if (rateLimit === 'unavailable') {
+      res.statusCode = 503;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: { message: 'Scanner is temporarily unavailable.' } }));
       return;
     }
 
