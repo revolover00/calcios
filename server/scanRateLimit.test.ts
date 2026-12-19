@@ -5,7 +5,7 @@ import {
   SCAN_RATE_LIMIT_GLOBAL,
   SCAN_RATE_LIMIT_PER_IP,
   SCAN_RATE_WINDOW_MS,
-} from '../server/scanRateLimit.js';
+} from './scanRateLimit.js';
 
 const redisEnv = {
   UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
