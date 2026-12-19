@@ -228,34 +228,43 @@ export function evaluateBaseN(
     return left;
   }
 
+  function consumeMinMagnitude(): boolean {
+    let cursor = pos;
+    let parenDepth = 0;
+    while (tokens[cursor]?.type === 'open') {
+      parenDepth++;
+      cursor++;
+    }
+    const magnitude = tokens[cursor];
+    if (magnitude?.type !== 'literal' || magnitude.litBase !== 'DEC' || magnitude.raw !== 2147483648n) {
+      return false;
+    }
+    cursor++;
+    while (parenDepth > 0) {
+      if (tokens[cursor]?.type !== 'close') return false;
+      cursor++;
+      parenDepth--;
+    }
+    pos = cursor;
+    return true;
+  }
+
   function parsePrefix(): bigint {
     const tok = take();
     if (tok.type === 'binary' && (tok.op === '+' || tok.op === '-')) {
-      if (tok.op === '-') {
-        const nxt = peek();
-        if (nxt.type === 'literal' && nxt.litBase === 'DEC' && nxt.raw === 2147483648n) {
-          take();
-          return INT32_MIN;
-        }
-      }
+      if (tok.op === '-' && consumeMinMagnitude()) return INT32_MIN;
       const v = parseExpr(25);
       return tok.op === '-' ? negateChecked(v) : v;
     }
     if (tok.type === 'unary') {
       if (peek().type !== 'open') syntax('Expected (', peek().offset);
       take();
-      const nxt = peek();
-      if (
-        tok.op === 'Neg' &&
-        nxt.type === 'literal' &&
-        nxt.litBase === 'DEC' &&
-        nxt.raw === 2147483648n &&
-        tokens[pos + 1]?.type === 'close'
-      ) {
-        take();
+      const minMagnitudeStart = pos;
+      if (tok.op === 'Neg' && consumeMinMagnitude() && peek().type === 'close') {
         take();
         return INT32_MIN;
       }
+      pos = minMagnitudeStart;
       const v = parseExpr(0);
       if (peek().type !== 'close') syntax('Expected )', peek().offset);
       take();

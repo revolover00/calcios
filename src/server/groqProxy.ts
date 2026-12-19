@@ -143,7 +143,14 @@ export async function proxyVisionRequest(
         continue;
       }
 
-      const responseBody = parseUpstreamBody(await response.text());
+      let responseBody: unknown;
+      try {
+        responseBody = parseUpstreamBody(await response.text());
+      } catch {
+        lastStatus = 502;
+        lastBody = { error: { message: 'Vision provider returned an incomplete response.' } };
+        continue;
+      }
       if (response.ok) return { status: 200, body: responseBody };
 
       // If the fallback model itself is unavailable, keep trying other configured models.

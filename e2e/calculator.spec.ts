@@ -61,6 +61,14 @@ test('physical keyboard uses fraction, Shift+digit, Alpha and Mode shortcuts', a
   await expect(page.getByTestId('lcd-menu')).toContainText('COMP');
 });
 
+test('local scanner API rejects cross-origin simple POST requests', async ({ request }) => {
+  const response = await request.post('http://127.0.0.1:4173/api/scan-math', {
+    headers: { origin: 'https://attacker.example', 'content-type': 'text/plain' },
+    data: '{}',
+  });
+  expect(response.status()).toBe(403);
+});
+
 test('scanner dialog receives focus and Escape closes it with focus restored', async ({ page }) => {
   await page.goto('/');
   const openButton = page.getByTestId('scan-math-btn');

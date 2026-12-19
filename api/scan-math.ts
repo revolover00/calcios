@@ -1,5 +1,6 @@
 import { proxyVisionRequest } from '../src/server/groqProxy.js';
 import { checkScanRateLimit } from '../server/scanRateLimit.js';
+import { isSameOriginRequest } from '../server/requestSecurity.js';
 
 interface VercelRequestLike {
   method?: string;
@@ -32,20 +33,10 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
   const origin = headerValue(req.headers.origin);
   const requestHost = headerValue(req.headers['x-forwarded-host']) || headerValue(req.headers.host);
-  if (origin) {
-    if (!requestHost) {
-      res.status(403).json({ error: { message: 'Request host is required.' } });
-      return;
-    }
-    try {
-      if (new URL(origin).host !== requestHost.split(',')[0].trim()) {
-        res.status(403).json({ error: { message: 'Cross-origin scanner requests are not allowed.' } });
-        return;
-      }
-    } catch {
-      res.status(403).json({ error: { message: 'Invalid request origin.' } });
-      return;
-    }
+  const requestProtocol = headerValue(req.headers['x-forwarded-proto']);
+  if (!isSameOriginRequest(origin, requestHost, requestProtocol)) {
+    res.status(403).json({ error: { message: 'Cross-origin scanner requests are not allowed.' } });
+    return;
   }
 
   const rateLimit = await checkScanRateLimit(req, process.env);

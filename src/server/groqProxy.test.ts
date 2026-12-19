@@ -66,6 +66,26 @@ describe('server-only Groq vision proxy', () => {
     expect(sentBody.reasoning_effort).toBe('none');
   });
 
+  it('fails over safely when an upstream response body stream is interrupted', async () => {
+    let calls = 0;
+    const fetcher: typeof fetch = async () => {
+      calls++;
+      if (calls === 1) {
+        const interrupted = new Response('', { status: 200 });
+        vi.spyOn(interrupted, 'text').mockRejectedValue(new Error('connection reset while reading body'));
+        return interrupted;
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'recovered transcription' } }] }), {
+        status: 200,
+      });
+    };
+
+    const result = await proxyVisionRequest(validRequest, { GROQ_API_KEY_1: 'server-secret' }, fetcher);
+    expect(result.status).toBe(200);
+    expect(JSON.stringify(result.body)).toContain('recovered transcription');
+    expect(calls).toBe(2);
+  });
+
   it('supports the legacy key variable name and fails over after provider rate limiting', async () => {
     const authorizations: string[] = [];
     const fetcher: typeof fetch = async (_input, init) => {

@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { proxyVisionRequest } from './src/server/groqProxy';
 import { checkScanRateLimit } from './server/scanRateLimit';
+import { isSameOriginRequest } from './server/requestSecurity';
 
 function computeFnv1aHex(input: string): string {
   let hash = 0x811c9dc5;
@@ -160,6 +161,23 @@ function createVisionApiMiddleware(env: Record<string, string | undefined>) {
       res.setHeader('Allow', 'POST');
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ error: { message: 'Method not allowed.' } }));
+      return;
+    }
+
+    const origin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
+    const forwardedHost = Array.isArray(req.headers['x-forwarded-host'])
+      ? req.headers['x-forwarded-host'][0]
+      : req.headers['x-forwarded-host'];
+    const host = Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host;
+    const forwardedProto = Array.isArray(req.headers['x-forwarded-proto'])
+      ? req.headers['x-forwarded-proto'][0]
+      : req.headers['x-forwarded-proto'];
+    const isTlsSocket = Boolean((req.socket as import('node:tls').TLSSocket).encrypted);
+    const protocol = forwardedProto || (isTlsSocket ? 'https' : 'http');
+    if (!isSameOriginRequest(origin, forwardedHost || host, protocol)) {
+      res.statusCode = 403;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: { message: 'Cross-origin scanner requests are not allowed.' } }));
       return;
     }
 
